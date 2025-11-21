@@ -56,3 +56,51 @@ After applying fix:
 3. **ONLY that defender should be destroyed**
 4. Let attackers attack king
 5. **Animations should play correctly without glitching**
+
+---
+
+# Animation Stacking Bug (Secondary Issue)
+
+## Root Cause
+When an attacker finishes killing one defender and moves to the next target (another defender or king), the animation manager is NOT canceled at the START of attacking the new target. It's only canceled when the OLD target dies.
+
+This causes animation routines to stack because:
+1. Attacker kills Defender A → animation canceled at END
+2. Attacker starts attacking Defender B → NO cancellation at START
+3. Old animation context from Defender A still lingers
+4. New animation starts for Defender B
+5. Both animations try to play → STACKING/GLITCHING
+
+## Fix Required
+
+### Location: AttackSingleDefender function (~line 3050)
+
+**ADD THIS AT THE VERY START OF THE FUNCTION (before navigation):**
+
+```verse
+AttackSingleDefender(OwnerAgent:agent, EnemyAgent:agent, EnemyID:int, DefIdx:int, State:player_state, Nav:navigatable, EnemyChar:fort_character, Anim:play_animation_controller)<suspends>:void =
+    if (OP := player[OwnerAgent], not OP.IsActive[]): 
+        return
+    
+    # ✅ FIX: CANCEL ANY PREVIOUS ANIMATIONS BEFORE STARTING NEW ATTACK
+    if (AnimMgr := AnimationManagers[EnemyAgent]):
+        AnimMgr.CancelAllAnimations()
+        Print("🔄 [ID:{EnemyID}] CANCELED OLD ANIMATIONS BEFORE ATTACKING DEFENDER {DefIdx}")
+    
+    # Verify defender still exists
+    if (DefIdx < 0 or DefIdx >= State.Defenses.Length):
+        return
+```
+
+This ensures:
+1. **Clean slate**: Old animations are cleared before attacking new target
+2. **No stacking**: Only one animation context exists at a time
+3. **Smooth transitions**: Attackers don't carry animation baggage between targets
+
+## Testing After Animation Fix
+1. Place 2 defenders
+2. Let attacker kill Defender A
+3. Watch attacker move to Defender B
+4. **Animation should play ONCE per attack, not stack/repeat**
+5. Let attacker move to king
+6. **Animation should play cleanly without glitches**
